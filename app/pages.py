@@ -1,0 +1,219 @@
+"""Server-rendered HTML. Every value from a user goes through e()."""
+from html import escape as e
+from urllib.parse import quote
+
+from . import samples
+
+CSS = """
+:root{--bg:#f3f5fa;--card:#fff;--ink:#141b2d;--muted:#5f6b84;--line:#e3e7f0;--brand:#3346d3;--brand2:#1b2460;--ok:#157a48;--okbg:#e5f5ec;--bad:#b42318;--badbg:#fdeceb;--warn:#8a5a00;--warnbg:#fff4dc}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+header{background:linear-gradient(120deg,var(--brand2),var(--brand));color:#fff;padding:22px 16px 58px}header .in,main{max-width:1040px;margin:0 auto}
+header h1{margin:0;font-size:26px}header p{margin:4px 0 0;opacity:.85}main{margin-top:-40px;padding:0 16px 40px}
+h2{font-size:17px;margin:0 0 12px}h3{font-size:14px;margin:0 0 6px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}a{color:var(--brand)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px;box-shadow:0 4px 18px rgba(20,27,45,.06)}
+.muted{color:var(--muted)}label{display:block;font-weight:600;margin-top:12px}
+input,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit;margin-top:4px;background:#fff}
+input:focus,textarea:focus{outline:2px solid var(--brand);border-color:transparent}
+input[type=checkbox]{width:auto;margin-right:8px}input[type=file]{border-style:dashed;padding:14px;background:#f8f9fe}
+button{background:var(--brand);color:#fff;border:0;border-radius:8px;padding:11px 20px;font:inherit;font-weight:600;cursor:pointer;margin-top:16px}
+.btn{display:inline-block;border-radius:8px;padding:5px 12px;text-decoration:none;font-weight:600;border:1px solid var(--line);margin:0 6px 6px 0}.wa{background:#1f9d55;color:#fff;border-color:#1f9d55}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0 16px}
+.steps{display:flex;gap:8px;flex-wrap:wrap}.step{flex:1;min-width:150px;border-top:4px solid var(--line);padding-top:8px;color:var(--muted);font-weight:600}.step.on{border-color:var(--brand);color:var(--ink)}
+.result{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.ring{width:108px;height:108px;border-radius:50%;display:grid;place-items:center;flex:none}.ring div{width:82px;height:82px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:20px;font-weight:700}
+.badge{display:inline-block;border-radius:99px;padding:2px 12px;font-size:13px;font-weight:700}.onboarded{background:var(--okbg);color:var(--ok)}.rejected{background:var(--badbg);color:var(--bad)}.invited{background:var(--warnbg);color:var(--warn)}
+.sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:16px;margin-bottom:16px}.sections .card{margin:0}
+.row{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.mark{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px}
+.p .mark{background:var(--okbg);color:var(--ok)}.f .mark{background:var(--badbg);color:var(--bad)}.i .mark{background:#eef0f6;color:var(--muted)}
+.row b{display:block;font-size:13px;color:var(--muted)}.row span.v{overflow-wrap:anywhere}.why{color:var(--bad);font-size:13px}
+.alert{border-left:5px solid var(--bad)}.warn{border-left:5px solid var(--warn)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}.stats .card{margin:0}.stats strong{display:block;font-size:28px}
+.partner{border-top:1px solid var(--line);padding:14px 0}.top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+details summary{cursor:pointer;font-weight:600;margin:6px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,Consolas,monospace}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+#log{max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}.msg{padding:9px 12px;border-radius:12px;white-space:pre-wrap;max-width:85%}.bot{background:#eef0fb;align-self:flex-start}.me{background:var(--brand);color:#fff;align-self:flex-end}
+.chips button{background:#fff;color:var(--brand);border:1px solid var(--line);padding:6px 12px;margin:10px 6px 0 0;font-size:13px}
+.ask{display:flex;gap:8px;margin-top:10px}.ask input{margin:0}.ask button{margin:0}
+#wait{position:fixed;inset:0;background:rgba(15,20,48,.82);display:none;place-items:center;padding:16px;z-index:9}#wait .card{width:min(420px,100%)}
+.spin{width:44px;height:44px;border:5px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:s 1s linear infinite;margin:0 auto 12px}@keyframes s{to{transform:rotate(360deg)}}
+#wait li{color:var(--muted);margin:4px 0}#wait li.now{color:var(--ink);font-weight:700}
+"""
+
+# The short pause lets the partner see what is being checked.
+SUBMIT_JS = """
+document.getElementById('apply').addEventListener('submit',function(ev){
+ev.preventDefault();var f=this,w=document.getElementById('wait'),li=w.querySelectorAll('li'),i=0;
+w.style.display='grid';li[0].className='now';
+var t=setInterval(function(){i++;if(i<li.length){li[i-1].className='';li[i].className='now'}else{clearInterval(t);f.submit()}},900)});
+"""
+
+CHAT_JS = """
+var log=document.getElementById('log'),box=document.getElementById('q');
+function say(text,who){var d=document.createElement('div');d.className='msg '+who;d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+function ask(text){text=text.trim();if(!text)return;say(text,'me');box.value='';var wait=say('Typing...','bot');
+fetch(location.pathname+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:text})})
+.then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){wait.textContent=d.answer}).catch(function(){wait.textContent='Sorry, I could not answer. Please try again later.'})}
+document.getElementById('chat').addEventListener('submit',function(ev){ev.preventDefault();ask(box.value)});
+document.querySelectorAll('.chips button').forEach(function(b){b.addEventListener('click',function(){ask(b.textContent)})});
+"""
+
+
+def page(title: str, heading: str, subtitle: str, body: str) -> str:
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<meta name="robots" content="noindex"><meta name="referrer" content="same-origin">'
+            f'<title>{e(title)}</title><style>{CSS}</style></head><body>'
+            f'<header><div class="in"><h1>{e(heading)}</h1><p>{e(subtitle)}</p></div></header>'
+            f'<main>{body}</main></body></html>')
+
+
+def home() -> str:
+    return page("Partner onboarding", "Partner onboarding", "Invite, verify and onboard partners.",
+                """<div class="card"><h2>Demo</h2><p><a class="btn" href="/admin">Team dashboard</a>
+<a class="btn" href="/samples">Sample documents</a></p><p class="muted">Use made-up documents only.</p></div>""")
+
+
+def message(title: str, text: str) -> str:
+    return page(title, title, "", f'<div class="card warn"><p>{e(text)}</p></div>')
+
+
+def score(points: list) -> tuple:
+    counted = [p for p in points if p["ok"] is not None]
+    return sum(1 for p in counted if p["ok"]), len(counted)
+
+
+def report(points: list) -> str:
+    groups: dict = {}
+    for item in points:
+        groups.setdefault(item["group"], []).append(item)
+    cards = ""
+    for name, items in groups.items():
+        passed, total = score(items)
+        rows = ""
+        for item in items:
+            css, mark = {True: ("p", "&#10003;"), False: ("f", "&#10005;"), None: ("i", "i")}[item["ok"]]
+            word = {True: "Passed", False: "Failed", None: "Note"}[item["ok"]]
+            why = "".join(f'<div class="why">{e(x)}</div>' for x in item["problems"])
+            rows += (f'<div class="row {css}"><span class="mark" title="{word}" aria-label="{word}">{mark}</span>'
+                     f'<div><b>{e(item["label"])}</b><span class="v">{e(item["value"])}</span>{why}</div></div>')
+        count = f"{passed} of {total} passed" if total else "For information"
+        cards += f'<section class="card"><h3>{e(name)}</h3><p class="muted">{count}</p>{rows}</section>'
+    return f'<div class="sections">{cards}</div>'
+
+
+def stepper(active: int) -> str:
+    names = ["1. Submit documents", "2. Verification", "3. Result"]
+    return '<div class="card steps">' + "".join(
+        f'<div class="step{" on" if i < active else ""}">{n}</div>' for i, n in enumerate(names)) + "</div>"
+
+
+def result_card(record: dict) -> str:
+    points = record.get("report", [])
+    passed, total = score(points)
+    good = record["status"] == "onboarded"
+    color = "var(--ok)" if good else "var(--bad)"
+    angle = round(360 * passed / total) if total else 0
+    title = "Passed" if good else "Not approved yet"
+    text = (f"Thank you, {e(record['name'])}. Your documents were accepted and you are now our partner." if good
+            else "Please see the failed points, correct them and submit again below.")
+    reasons = "" if good else "<ul>" + "".join(f"<li>{e(r)}</li>" for r in record["reasons"]) + "</ul>"
+    return (f'<div class="card result"><div class="ring" style="background:conic-gradient({color} {angle}deg,var(--line) 0)">'
+            f'<div>{passed}/{total}</div></div><div style="flex:1;min-width:220px">'
+            f'<span class="badge {record["status"]}">{title}</span><p>{text}</p>{reasons}</div></div>')
+
+
+def chat_box() -> str:
+    return f"""<div class="card"><h2>Questions? Ask here</h2><div id="log" aria-live="polite">
+<div class="msg bot">Hello. Ask me about your result or which documents we accept.</div></div>
+<div class="chips"><button type="button">Why was I rejected?</button><button type="button">Which ID is accepted?</button>
+<button type="button">Which address proof is accepted?</button></div>
+<form id="chat" class="ask"><input id="q" maxlength="300" placeholder="Type your question" aria-label="Your question"><button>Send</button></form>
+</div><script>{CHAT_JS}</script>"""
+
+
+def application_form() -> str:
+    steps = "".join(f"<li>{s}</li>" for s in ["Uploading your files", "Checking authenticity", "Reading your ID",
+                                              "Reading your proof of address", "Comparing and applying the rules"])
+    return f"""<form id="apply" class="card" method="post" enctype="multipart/form-data"><h2>Your details and documents</h2>
+<div class="grid"><div><label>First name<input name="first_name" required maxlength="60"></label></div>
+<div><label>Middle name (optional)<input name="middle_name" maxlength="60"></label></div>
+<div><label>Last name (surname)<input name="last_name" required maxlength="60"></label></div>
+<div><label>Spouse name (optional)<input name="spouse_name" maxlength="60"></label></div>
+<div><label>Date of birth<input type="date" name="dob" required></label></div>
+<div><label>Country of residence<input name="country" required maxlength="60" list="countries"></label></div></div>
+<datalist id="countries"><option>India</option><option>United Arab Emirates</option></datalist>
+<label>Residential address<textarea name="address" rows="3" required maxlength="300"></textarea></label>
+<div class="grid"><div><label>ID document<input type="file" name="id_file" required accept=".pdf,.jpg,.jpeg,.png"></label>
+<p class="muted">Passport, Aadhaar, PAN, driving licence, residence or identity card. PDF, JPG or PNG, up to 2 MB.</p></div>
+<div><label>Proof of address<input type="file" name="poa_file" required accept=".pdf,.jpg,.jpeg,.png"></label>
+<p class="muted">Utility bill, insurance or statement from the last 6 months. No mobile bills. Up to 2 MB.</p></div></div>
+<label><input type="checkbox" name="consent" value="yes" required>I agree that my details and documents are checked for onboarding, and that the result is saved.</label>
+<button>Submit for verification</button></form>
+<div id="wait" role="status"><div class="card"><div class="spin"></div><h2>Verifying, please wait</h2><ul>{steps}</ul></div></div>
+<script>{SUBMIT_JS}</script>"""
+
+
+def partner(record: dict) -> str:
+    status = record["status"]
+    body = stepper(1 if status == "invited" else 3)
+    if status == "onboarded":
+        heading = "Onboarded"
+        body += result_card(record) + report(record.get("report", [])) + chat_box()
+    elif status == "rejected":
+        heading = "Partner application"
+        body += result_card(record) + report(record.get("report", [])) + chat_box() + application_form()
+    else:
+        heading = "Partner application"
+        body += application_form() + chat_box()
+    return page(heading, heading, f"Hello {record['name']}. The name on your ID is the one we record.", body)
+
+
+def whatsapp_link(record: dict) -> str:
+    text = f"Hello {record['name']}, please complete your partner onboarding here: {record['link']}"
+    return f"https://wa.me/{record.get('phone', '')}?text={quote(text)}"
+
+
+def admin(invites: list, notifications: list, outbox: list, persistent: bool, ai: bool) -> str:
+    warning = "" if persistent else ('<div class="card warn">Data is kept in memory only and can disappear, '
+                                     'especially on Vercel. Connect Upstash Redis before a demo.</div>')
+    count = lambda status: sum(1 for i in invites if i["status"] == status)
+    stats = "".join(f'<div class="card"><span class="muted">{label}</span><strong>{number}</strong></div>'
+                    for label, number in (("Invited", len(invites)), ("Waiting", count("invited")),
+                                          ("Onboarded", count("onboarded")), ("Rejected", count("rejected"))))
+    rows = ""
+    for item in invites:
+        points = item.get("report", [])
+        passed, total = score(points)
+        word = {"invited": "Waiting", "onboarded": "Onboarded", "rejected": "Rejected"}[item["status"]]
+        internal = "".join(f'<div class="why">{e(x)}</div>' for x in item.get("internal", []))
+        details = f"<details><summary>Verification report ({passed}/{total})</summary>{report(points)}</details>" if points else ""
+        rows += (f'<div class="partner"><div class="top"><div><b>{e(item["name"])}</b>'
+                 f'<div class="muted">{e(item["email"])} &middot; attempts: {item["attempts"]}</div></div>'
+                 f'<span class="badge {item["status"]}">{word}</span></div>{internal}{details}'
+                 f'<p><a class="btn wa" target="_blank" rel="noopener noreferrer" href="{e(whatsapp_link(item))}">Send on WhatsApp</a>'
+                 f'<a class="btn" href="{e(item["link"])}">Open link</a></p></div>')
+    notes = "".join(f"<li><span class='muted'>{e(n['at'])}</span> {e(n['text'])}</li>" for n in notifications)
+    mails = "".join(f"<details><summary>{e(m['subject'])} to {e(m['to'])} <span class='muted'>"
+                    f"({e(m['status'])})</span></summary><pre>{e(m['body'])}</pre></details>" for m in outbox)
+    reader = "Azure OpenAI" if ai else "text reader for sample PDFs only"
+    return page("Team dashboard", "Team dashboard", f"Document reading: {reader}. Forgery check: mock.",
+                f"""{warning}<div class="stats">{stats}</div>
+<form class="card" method="post" action="/admin/invite"><h2>Invite a partner</h2>
+<div class="grid"><div><label>Name<input name="name" required maxlength="100"></label></div>
+<div><label>Email<input type="email" name="email" required maxlength="120"></label></div>
+<div><label>WhatsApp number (optional)<input name="phone" maxlength="20" placeholder="Country code and number"></label></div></div>
+<button>Create link</button></form>
+<div class="card"><h2>Partners</h2>{rows or '<p class="muted">No invites yet.</p>'}</div>
+<div class="card"><h2>Notifications</h2><ul>{notes or '<li>None yet.</li>'}</ul></div>
+<div class="card"><h2>Emails</h2>{mails or '<p>None yet.</p>'}</div>""")
+
+
+def sample_page() -> str:
+    person = "".join(f"<tr><th>{e(k.replace('_', ' ').title())}</th><td>{e(v)}</td></tr>"
+                     for k, v in samples.PERSON.items())
+    rows = "".join(f"<tr><td>{e(text)}</td><td><a href='/samples/{key}/id.pdf'>ID</a></td>"
+                   f"<td><a href='/samples/{key}/poa.pdf'>Proof of address</a></td></tr>"
+                   for key, text in samples.SCENARIOS.items())
+    return page("Sample documents", "Sample documents", "All fictional.",
+                f'<div class="card"><h2>Type these in the form</h2><table>{person}</table></div>'
+                f'<div class="card"><h2>Upload one pair</h2><table>{rows}</table></div>')
