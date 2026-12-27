@@ -17,7 +17,7 @@ Open `.env` and set `ADMIN_KEY` to a password. Then:
     python -m pytest -q
     python -m uvicorn app.main:app --reload
 
-Open http://127.0.0.1:8000. For `/admin`, type any username and your `ADMIN_KEY` as password.
+Open http://127.0.0.1:8000. For `/admin`, log in with username `admin` and your `ADMIN_KEY`.
 
 ## Accepted documents
 - **ID:** national identity, citizen, residency or police card, driving licence (from the country of residence), or a passport (any country).
@@ -30,6 +30,11 @@ Only first name and surname must match. The middle name is optional. Names are r
 A verifying screen (with a short deliberate pause), a point-by-point report with a score, and a help chat. Aadhaar and PAN are accepted without an expiry date; only the last 4 characters of an ID number are kept.
 
 **WhatsApp:** on `/admin`, **Send on WhatsApp** opens WhatsApp with the link ready to send. It needs the live (Vercel) address to work on a phone. There is no automatic WhatsApp bot.
+
+## Pages
+- `/` partner page: enter details and upload documents.
+- `/admin` team dashboard behind a login page. Username `admin` (or `ADMIN_USER`), password `ADMIN_KEY`.
+- Website applications are limited to 50 a day (`MAX_WEBSITE_PER_DAY`).
 
 ## Try it
 1. `/admin`: enter a name and email, then select **Create link and send**.

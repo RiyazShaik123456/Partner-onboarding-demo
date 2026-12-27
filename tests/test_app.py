@@ -7,7 +7,10 @@ from fastapi.testclient import TestClient
 from app import chat, config, extract, pipeline, rules, samples, storage
 from app.main import app
 
-AUTH = ("admin", "test-key")
+
+
+def login(client, password="test-key"):
+    return client.post("/admin/login", data={"username": "admin", "password": password})
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +23,8 @@ def clean(monkeypatch):
 
 
 def invite(client):
-    client.post("/admin/invite", auth=AUTH, data={"name": "Asha", "email": "asha@example.com"})
+    login(client)
+    client.post("/admin/invite", data={"name": "Asha", "email": "asha@example.com"})
     token = storage.items("invites")[0]
     return f"/apply/{token}"
 
@@ -75,17 +79,25 @@ def test_form_mismatch():
     assert "Date of birth on the form does not match" in page.text
 
 
-def test_dashboard_is_protected(monkeypatch):
+def test_dashboard_needs_login(monkeypatch):
     client = TestClient(app)
-    assert client.get("/admin").status_code == 401
-    assert client.get("/admin", auth=("admin", "wrong")).status_code == 401
+    response = client.get("/admin", follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/admin/login"
+    assert login(client, "wrong").status_code == 401
+    client.cookies.set("admin_session", "9999999999.forged")
+    assert "Admin login" in client.get("/admin").text
+    client.cookies.clear()
+    assert "Total partners" in login(client).text
+    client.post("/admin/logout")
+    assert "Total partners" not in client.get("/admin").text
     monkeypatch.delenv("ADMIN_KEY")
-    assert client.get("/admin", auth=AUTH).status_code == 503
+    assert client.get("/admin").status_code == 503
 
 
 def test_cross_site_post_is_refused():
     client = TestClient(app)
-    response = client.post("/admin/invite", auth=AUTH, headers={"origin": "https://other.example"},
+    login(client)
+    response = client.post("/admin/invite", headers={"origin": "https://other.example"},
                            data={"name": "A", "email": "a@example.com"})
     assert response.status_code == 403
 
@@ -100,8 +112,9 @@ def test_bad_link_and_bad_file():
 
 def test_user_text_is_escaped():
     client = TestClient(app)
-    client.post("/admin/invite", auth=AUTH, data={"name": "<script>x</script>", "email": "a@example.com"})
-    assert "<script>" not in client.get("/admin", auth=AUTH).text
+    login(client)
+    client.post("/admin/invite", data={"name": "<script>x</script>", "email": "a@example.com"})
+    assert "<script>" not in client.get("/admin").text
 
 
 def good_documents():
@@ -262,5 +275,24 @@ def test_chat_has_a_question_limit(monkeypatch):
 
 def test_whatsapp_share_link():
     client = TestClient(app)
-    client.post("/admin/invite", auth=AUTH, data={"name": "A", "email": "a@example.com", "phone": "+91 90000-00000"})
-    assert "https://wa.me/919000000000?text=" in client.get("/admin", auth=AUTH).text
+    login(client)
+    client.post("/admin/invite", data={"name": "A", "email": "a@example.com", "phone": "+91 90000-00000"})
+    assert "https://wa.me/919000000000?text=" in client.get("/admin").text
+
+
+def test_apply_from_the_main_page_appears_in_admin():
+    client = TestClient(app)
+    assert 'action="/apply"' in client.get("/").text
+    page = submit(client, "/apply", "valid", email="new@example.com")
+    assert "<h1>Onboarded</h1>" in page.text
+    login(client)
+    admin_page = client.get("/admin").text
+    assert "Applied on website" in admin_page and "National Identity Card" in admin_page
+    assert "Electricity bill" in admin_page
+
+
+def test_website_applications_have_a_daily_limit(monkeypatch):
+    monkeypatch.setenv("MAX_WEBSITE_PER_DAY", "1")
+    client = TestClient(app)
+    submit(client, "/apply", "valid", email="a@example.com")
+    assert submit(client, "/apply", "valid", email="b@example.com").status_code == 429

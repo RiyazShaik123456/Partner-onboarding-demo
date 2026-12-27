@@ -37,6 +37,13 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;bord
 #wait{position:fixed;inset:0;background:rgba(15,20,48,.82);display:none;place-items:center;padding:16px;z-index:9}#wait .card{width:min(420px,100%)}
 .spin{width:44px;height:44px;border:5px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:s 1s linear infinite;margin:0 auto 12px}@keyframes s{to{transform:rotate(360deg)}}
 #wait li{color:var(--muted);margin:4px 0}#wait li.now{color:var(--ink);font-weight:700}
+header .in{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.nav{display:flex;gap:8px;align-items:center}.nav a,.nav button{color:#fff;border:1px solid rgba(255,255,255,.55);background:transparent;border-radius:8px;padding:8px 14px;text-decoration:none;font-weight:600;margin:0}
+body.client{font-size:17px}body.client header h1{font-size:clamp(30px,5vw,44px);line-height:1.15}body.client header p{font-size:19px}
+body.client h2{font-size:24px}body.client label{font-size:17px}body.client input,body.client textarea{padding:14px;font-size:17px}
+body.client button[data-big]{width:100%;font-size:20px;padding:17px}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px}.how .card{margin:0}.how strong{display:block;font-size:20px}
+.login{max-width:420px;margin:0 auto}.scroll{overflow-x:auto}td{vertical-align:top}
 """
 
 # The short pause lets the partner see what is being checked.
@@ -58,19 +65,36 @@ document.querySelectorAll('.chips button').forEach(function(b){b.addEventListene
 """
 
 
-def page(title: str, heading: str, subtitle: str, body: str) -> str:
+ADMIN_LINK = '<a href="/admin">Admin login</a>'
+
+
+def page(title: str, heading: str, subtitle: str, body: str, nav: str = "", kind: str = "") -> str:
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta name="robots" content="noindex"><meta name="referrer" content="same-origin">'
-            f'<title>{e(title)}</title><style>{CSS}</style></head><body>'
-            f'<header><div class="in"><h1>{e(heading)}</h1><p>{e(subtitle)}</p></div></header>'
+            f'<title>{e(title)}</title><style>{CSS}</style></head><body class="{kind}">'
+            f'<header><div class="in"><div><h1>{e(heading)}</h1><p>{e(subtitle)}</p></div><nav class="nav">{nav}</nav></div></header>'
             f'<main>{body}</main></body></html>')
 
 
 def home() -> str:
-    return page("Partner onboarding", "Partner onboarding", "Invite, verify and onboard partners.",
-                """<div class="card"><h2>Demo</h2><p><a class="btn" href="/admin">Team dashboard</a>
-<a class="btn" href="/samples">Sample documents</a></p><p class="muted">Use made-up documents only.</p></div>""")
+    how = "".join(f'<div class="card"><strong>{title}</strong><span class="muted">{text}</span></div>' for title, text in (
+        ("1. Enter your details", "Name, date of birth and address"),
+        ("2. Upload two documents", "Your ID and a proof of address"),
+        ("3. Get your result", "Each checked point, straight away")))
+    body = (f'<div class="how">{how}</div>' + application_form("/apply", contact=True)
+            + '<p class="muted">Demonstration only. Use made-up documents. <a href="/samples">Get sample documents</a></p>')
+    return page("Become our partner", "Become our partner", "Upload your documents and get verified.",
+                body, ADMIN_LINK, "client")
+
+
+def login(error: str = "") -> str:
+    warn = f'<p class="why" role="alert">{e(error)}</p>' if error else ""
+    return page("Admin login", "Admin login", "For the onboarding team only.",
+                f"""<form class="card login" method="post" action="/admin/login">{warn}
+<label>Username<input name="username" required autocomplete="username" maxlength="60"></label>
+<label>Password<input type="password" name="password" required autocomplete="current-password" maxlength="200"></label>
+<button>Log in</button></form>""", '<a href="/">Partner page</a>')
 
 
 def message(title: str, text: str) -> str:
@@ -131,11 +155,15 @@ def chat_box() -> str:
 </div><script>{CHAT_JS}</script>"""
 
 
-def application_form() -> str:
+def application_form(action: str = "", contact: bool = False) -> str:
     steps = "".join(f"<li>{s}</li>" for s in ["Uploading your files", "Checking authenticity", "Reading your ID",
                                               "Reading your proof of address", "Comparing and applying the rules"])
-    return f"""<form id="apply" class="card" method="post" enctype="multipart/form-data"><h2>Your details and documents</h2>
-<div class="grid"><div><label>First name<input name="first_name" required maxlength="60"></label></div>
+    extra = ("""<div><label>Email<input type="email" name="email" required maxlength="120"></label></div>
+<div><label>WhatsApp number (optional)<input name="phone" maxlength="20" placeholder="Country code and number"></label></div>"""
+             if contact else "")
+    target = f' action="{action}"' if action else ""
+    return f"""<form id="apply" class="card" method="post"{target} enctype="multipart/form-data"><h2>Your details and documents</h2>
+<div class="grid">{extra}<div><label>First name<input name="first_name" required maxlength="60"></label></div>
 <div><label>Middle name (optional)<input name="middle_name" maxlength="60"></label></div>
 <div><label>Last name (surname)<input name="last_name" required maxlength="60"></label></div>
 <div><label>Spouse name (optional)<input name="spouse_name" maxlength="60"></label></div>
@@ -148,7 +176,7 @@ def application_form() -> str:
 <div><label>Proof of address<input type="file" name="poa_file" required accept=".pdf,.jpg,.jpeg,.png"></label>
 <p class="muted">Utility bill, insurance or statement from the last 6 months. No mobile bills. Up to 2 MB.</p></div></div>
 <label><input type="checkbox" name="consent" value="yes" required>I agree that my details and documents are checked for onboarding, and that the result is saved.</label>
-<button>Submit for verification</button></form>
+<button data-big>Submit for verification</button></form>
 <div id="wait" role="status"><div class="card"><div class="spin"></div><h2>Verifying, please wait</h2><ul>{steps}</ul></div></div>
 <script>{SUBMIT_JS}</script>"""
 
@@ -165,7 +193,8 @@ def partner(record: dict) -> str:
     else:
         heading = "Partner application"
         body += application_form() + chat_box()
-    return page(heading, heading, f"Hello {record['name']}. The name on your ID is the one we record.", body)
+    return page(heading, heading, f"Hello {record['name']}. The name on your ID is the one we record.", body,
+                '<a href="/">Home</a>', "client")
 
 
 def whatsapp_link(record: dict) -> str:
@@ -173,39 +202,55 @@ def whatsapp_link(record: dict) -> str:
     return f"https://wa.me/{record.get('phone', '')}?text={quote(text)}"
 
 
+def document_type(item: dict, group: str) -> str:
+    return next((p["value"] for p in item.get("report", [])
+                 if p["group"] == group and p["label"] == "Document type"), "-")
+
+
 def admin(invites: list, notifications: list, outbox: list, persistent: bool, ai: bool) -> str:
     warning = "" if persistent else ('<div class="card warn">Data is kept in memory only and can disappear, '
                                      'especially on Vercel. Connect Upstash Redis before a demo.</div>')
     count = lambda status: sum(1 for i in invites if i["status"] == status)
+    sent = sum(1 for i in invites if i["attempts"])
     stats = "".join(f'<div class="card"><span class="muted">{label}</span><strong>{number}</strong></div>'
-                    for label, number in (("Invited", len(invites)), ("Waiting", count("invited")),
-                                          ("Onboarded", count("onboarded")), ("Rejected", count("rejected"))))
-    rows = ""
+                    for label, number in (("Total partners", len(invites)), ("Submitted documents", sent),
+                                          ("Waiting", count("invited")), ("Onboarded", count("onboarded")),
+                                          ("Rejected", count("rejected"))))
+    rows = reports = ""
     for item in invites:
         points = item.get("report", [])
         passed, total = score(points)
         word = {"invited": "Waiting", "onboarded": "Onboarded", "rejected": "Rejected"}[item["status"]]
-        internal = "".join(f'<div class="why">{e(x)}</div>' for x in item.get("internal", []))
-        details = f"<details><summary>Verification report ({passed}/{total})</summary>{report(points)}</details>" if points else ""
-        rows += (f'<div class="partner"><div class="top"><div><b>{e(item["name"])}</b>'
-                 f'<div class="muted">{e(item["email"])} &middot; attempts: {item["attempts"]}</div></div>'
-                 f'<span class="badge {item["status"]}">{word}</span></div>{internal}{details}'
-                 f'<p><a class="btn wa" target="_blank" rel="noopener noreferrer" href="{e(whatsapp_link(item))}">Send on WhatsApp</a>'
-                 f'<a class="btn" href="{e(item["link"])}">Open link</a></p></div>')
+        source = "Applied on website" if item.get("source") == "self" else "Invited"
+        rows += (f'<tr><td><b>{e(item["name"])}</b><div class="muted">{e(item["email"])}<br>{source}</div></td>'
+                 f'<td>{e(item.get("submitted_at", "Not yet"))}<div class="muted">attempts: {item["attempts"]}</div></td>'
+                 f'<td>ID: {e(document_type(item, "ID document"))}<br>Address: {e(document_type(item, "Proof of address"))}</td>'
+                 f'<td>{f"{passed}/{total}" if total else "-"}</td>'
+                 f'<td><span class="badge {item["status"]}">{word}</span></td>'
+                 f'<td><a class="btn wa" target="_blank" rel="noopener noreferrer" href="{e(whatsapp_link(item))}">WhatsApp</a>'
+                 f'<a class="btn" href="{e(item["link"])}">Open</a></td></tr>')
+        if points:
+            internal = "".join(f'<div class="why">{e(x)}</div>' for x in item.get("internal", []))
+            reports += (f'<details><summary>{e(item["name"])}: {word} ({passed}/{total})</summary>'
+                        f'{internal}{report(points)}</details>')
+    table = (f'<div class="scroll"><table><tr><th>Partner</th><th>Submitted</th><th>Documents</th><th>Score</th>'
+             f'<th>Result</th><th>Actions</th></tr>{rows}</table></div>') if rows else '<p class="muted">No partners yet.</p>'
     notes = "".join(f"<li><span class='muted'>{e(n['at'])}</span> {e(n['text'])}</li>" for n in notifications)
     mails = "".join(f"<details><summary>{e(m['subject'])} to {e(m['to'])} <span class='muted'>"
                     f"({e(m['status'])})</span></summary><pre>{e(m['body'])}</pre></details>" for m in outbox)
     reader = "Azure OpenAI" if ai else "text reader for sample PDFs only"
-    return page("Team dashboard", "Team dashboard", f"Document reading: {reader}. Forgery check: mock.",
+    nav = '<a href="/">Partner page</a><form method="post" action="/admin/logout"><button>Log out</button></form>'
+    return page("Admin dashboard", "Admin dashboard", f"Document reading: {reader}. Forgery check: mock.",
                 f"""{warning}<div class="stats">{stats}</div>
+<div class="card"><h2>Partners</h2>{table}</div>
+<div class="card"><h2>Verification reports</h2>{reports or '<p class="muted">No submissions yet.</p>'}</div>
 <form class="card" method="post" action="/admin/invite"><h2>Invite a partner</h2>
 <div class="grid"><div><label>Name<input name="name" required maxlength="100"></label></div>
 <div><label>Email<input type="email" name="email" required maxlength="120"></label></div>
 <div><label>WhatsApp number (optional)<input name="phone" maxlength="20" placeholder="Country code and number"></label></div></div>
 <button>Create link</button></form>
-<div class="card"><h2>Partners</h2>{rows or '<p class="muted">No invites yet.</p>'}</div>
 <div class="card"><h2>Notifications</h2><ul>{notes or '<li>None yet.</li>'}</ul></div>
-<div class="card"><h2>Emails</h2>{mails or '<p>None yet.</p>'}</div>""")
+<div class="card"><h2>Emails</h2>{mails or '<p>None yet.</p>'}</div>""", nav)
 
 
 def sample_page() -> str:
