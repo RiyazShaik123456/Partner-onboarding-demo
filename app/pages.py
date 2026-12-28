@@ -2,7 +2,7 @@
 from html import escape as e
 from urllib.parse import quote
 
-from . import samples
+from . import llm, samples
 
 CSS = """
 :root{--bg:#f3f5fa;--card:#fff;--ink:#141b2d;--muted:#5f6b84;--line:#e3e7f0;--brand:#3346d3;--brand2:#1b2460;--ok:#157a48;--okbg:#e5f5ec;--bad:#b42318;--badbg:#fdeceb;--warn:#8a5a00;--warnbg:#fff4dc}
@@ -162,6 +162,7 @@ def application_form(action: str = "", contact: bool = False) -> str:
 <div><label>WhatsApp number (optional)<input name="phone" maxlength="20" placeholder="Country code and number"></label></div>"""
              if contact else "")
     target = f' action="{action}"' if action else ""
+    ai_note = " using an AI service" if llm.provider() else ""
     return f"""<form id="apply" class="card" method="post"{target} enctype="multipart/form-data"><h2>Your details and documents</h2>
 <div class="grid">{extra}<div><label>First name<input name="first_name" required maxlength="60"></label></div>
 <div><label>Middle name (optional)<input name="middle_name" maxlength="60"></label></div>
@@ -175,7 +176,7 @@ def application_form(action: str = "", contact: bool = False) -> str:
 <p class="muted">Passport, Aadhaar, PAN, driving licence, residence or identity card. PDF, JPG or PNG, up to 2 MB.</p></div>
 <div><label>Proof of address<input type="file" name="poa_file" required accept=".pdf,.jpg,.jpeg,.png"></label>
 <p class="muted">Utility bill, insurance or statement from the last 6 months. No mobile bills. Up to 2 MB.</p></div></div>
-<label><input type="checkbox" name="consent" value="yes" required>I agree that my details and documents are checked for onboarding, and that the result is saved.</label>
+<label><input type="checkbox" name="consent" value="yes" required>I agree that my details and documents are checked for onboarding{ai_note}, and that the result is saved.</label>
 <button data-big>Submit for verification</button></form>
 <div id="wait" role="status"><div class="card"><div class="spin"></div><h2>Verifying, please wait</h2><ul>{steps}</ul></div></div>
 <script>{SUBMIT_JS}</script>"""
@@ -238,7 +239,7 @@ def admin(invites: list, notifications: list, outbox: list, persistent: bool, ai
     notes = "".join(f"<li><span class='muted'>{e(n['at'])}</span> {e(n['text'])}</li>" for n in notifications)
     mails = "".join(f"<details><summary>{e(m['subject'])} to {e(m['to'])} <span class='muted'>"
                     f"({e(m['status'])})</span></summary><pre>{e(m['body'])}</pre></details>" for m in outbox)
-    reader = "Azure OpenAI" if ai else "text reader for sample PDFs only"
+    reader = {"gemini": "Google Gemini", "azure": "Azure OpenAI"}.get(llm.provider()) if ai else "text reader for sample PDFs only"
     nav = '<a href="/">Partner page</a><form method="post" action="/admin/logout"><button>Log out</button></form>'
     return page("Admin dashboard", "Admin dashboard", f"Document reading: {reader}. Forgery check: mock.",
                 f"""{warning}<div class="stats">{stats}</div>

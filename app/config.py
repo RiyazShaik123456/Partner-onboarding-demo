@@ -20,4 +20,6 @@ def today() -> date:
 
 
 def ai_enabled() -> bool:
-    return all(env(n) for n in ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_DEPLOYMENT"))
+    from . import llm
+
+    return bool(llm.provider())

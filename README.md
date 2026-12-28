@@ -62,14 +62,23 @@ Use the main production address, not the long per-deployment address (that one c
 
 ## Optional
 - **Real email:** set the `SMTP_*` variables and `ADMIN_EMAIL`. Without them, emails are only shown on `/admin`.
-- **AI reading of photos:** set the `AZURE_OPENAI_*` variables (a deployment that supports images).
-  Scanned PDFs are not supported; upload JPG or PNG. Never send real ID documents to a demo.
+- **AI reading with Google Gemini:** see below.
+
+## Turn on Google Gemini
+1. Create a key in Google AI Studio (https://aistudio.google.com).
+2. Put it in `.env` as `GEMINI_API_KEY=...` and, for the live site, add the same variable in Vercel. Then redeploy.
+3. Test it on your laptop: `python check_ai.py`. It sends the two pictures in `sample_images/` and prints what was read.
+4. `/health` shows `"ai":"gemini"` when the key is picked up.
+
+Free-tier content may be used by Google to improve its products. **Use made-up documents only.**
+If the model name stops working, set `GEMINI_MODEL` to a current one.
 
 ## Files
     app/main.py      web routes
     app/pipeline.py  LangGraph flow
     app/rules.py     business rules (change terms here)
-    app/extract.py   document reading (text parser or Azure OpenAI)
+    app/extract.py   document reading (Gemini, Azure OpenAI or text parser)
+    app/llm.py       which language model is used
     app/forgery.py   MOCK authentication tool
     app/notify.py    emails and notifications
     app/storage.py   Upstash Redis or memory

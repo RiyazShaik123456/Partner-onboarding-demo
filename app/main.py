@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import logging
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -9,7 +10,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from . import chat, config, extract, notify, pages, pipeline, samples, storage
+from . import chat, config, extract, llm, notify, pages, pipeline, samples, storage
 
 app = FastAPI(title="Partner onboarding", docs_url=None, redoc_url=None, openapi_url=None)
 SESSION = "admin_session"
@@ -94,7 +95,7 @@ def log_out():
 @app.get("/health")
 def health():
     return {"status": "ok", "storage": "redis" if storage.persistent() else "memory",
-            "ai": config.ai_enabled()}
+            "ai": llm.provider() or "off"}
 
 
 @app.get("/admin", response_class=HTMLResponse, dependencies=[Depends(admin_only)])
@@ -161,6 +162,7 @@ def verify(record: dict, form: dict, files: list, is_new: bool = False):
     try:
         result = pipeline.run(form, files[0], files[1], config.today())
     except Exception as problem:  # e.g. the AI service is down: do not reject the partner for that
+        logging.exception("Verification could not run")
         notify.team(f"Check could not run for {record['name']} ({type(problem).__name__}).")
         return HTMLResponse(pages.message("Please try again later", "We could not check your documents just now. Nothing was decided."), 503)
 

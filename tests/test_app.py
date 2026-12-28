@@ -15,7 +15,8 @@ def login(client, password="test-key"):
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
-    for name in ("KV_REST_API_URL", "UPSTASH_REDIS_REST_URL", "AZURE_OPENAI_API_KEY", "SMTP_HOST",
+    for name in ("KV_REST_API_URL", "UPSTASH_REDIS_REST_URL", "AZURE_OPENAI_API_KEY", "GEMINI_API_KEY",
+                 "GOOGLE_API_KEY", "GEMINI_BASE_URL", "GEMINI_MODEL", "SMTP_HOST",
                  "ADMIN_EMAIL", "PUBLIC_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ADMIN_KEY", "test-key")
