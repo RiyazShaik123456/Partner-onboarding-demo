@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app import chat, config, extract, pipeline, rules, samples, storage
+from app import chat, config, extract, notify, pipeline, rules, samples, storage
 from app.main import app
 
 
@@ -16,7 +16,7 @@ def login(client, password="test-key"):
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
     for name in ("KV_REST_API_URL", "UPSTASH_REDIS_REST_URL", "AZURE_OPENAI_API_KEY", "GEMINI_API_KEY",
-                 "GOOGLE_API_KEY", "GEMINI_BASE_URL", "GEMINI_MODEL", "SMTP_HOST",
+                 "GOOGLE_API_KEY", "GEMINI_BASE_URL", "GEMINI_MODEL", "GEMINI_BACKUP_MODELS", "SMTP_HOST", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "ADMIN_WHATSAPP",
                  "ADMIN_EMAIL", "PUBLIC_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ADMIN_KEY", "test-key")
@@ -297,3 +297,103 @@ def test_website_applications_have_a_daily_limit(monkeypatch):
     client = TestClient(app)
     submit(client, "/apply", "valid", email="a@example.com")
     assert submit(client, "/apply", "valid", email="b@example.com").status_code == 429
+
+
+def test_admin_can_test_messages_and_sees_why_they_fail():
+    client = TestClient(app)
+    login(client)
+    client.post("/admin/test-message", data={"email": "a@example.com", "phone": "90000 00000"})
+    statuses = {m["channel"]: m for m in storage.items("outbox")}
+    assert "SMTP_HOST" in statuses["Email"]["status"]
+    assert "TWILIO" in statuses["WhatsApp"]["status"] and statuses["WhatsApp"]["to"] == "919000000000"
+
+
+def test_whatsapp_request_sent_to_twilio(monkeypatch):
+    sent = []
+
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self, *a): return b'{"status": "queued"}'
+
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "ACtest")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "secret")
+    monkeypatch.setattr(notify.urllib.request, "urlopen", lambda request, timeout: sent.append(request) or Reply())
+    assert notify.send_whatsapp("+91 90000-00000", "hi").startswith("accepted by Twilio")
+    assert sent[0].full_url.endswith("/Accounts/ACtest/Messages.json")
+    assert b"To=whatsapp%3A%2B919000000000" in sent[0].data
+
+
+def test_links_are_removed_from_the_greeting():
+    assert notify.greeting({"name": "Visit http://bad.example/x"}) == "Hello Visit http bad example x"
+
+
+def test_email_is_sent_when_configured(monkeypatch):
+    sent = []
+
+    class Server:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def starttls(self): pass
+        def login(self, *a): pass
+        def send_message(self, message): sent.append(message)
+
+    for name, value in (("SMTP_HOST", "smtp.example.com"), ("SMTP_USER", "me@example.com"), ("SMTP_PASSWORD", "x")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(notify.smtplib, "SMTP", Server)
+    assert notify.send_email("a@example.com", "s", "b") == "sent" and sent[0]["To"] == "a@example.com"
+
+
+@pytest.mark.parametrize("ssl_works", [True, False])
+def test_email_falls_back_to_the_ssl_port(monkeypatch, ssl_works):
+    import smtplib
+
+    class Closed:
+        def __init__(self, *a, **k): raise smtplib.SMTPServerDisconnected("closed")
+
+    class Good:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def login(self, user, password): assert password == "abcdefgh"
+        def send_message(self, message): pass
+
+    for name, value in (("SMTP_HOST", "smtp.gmail.com"), ("SMTP_USER", "me@example.com"),
+                        ("SMTP_PASSWORD", "abcd efgh"), ("SMTP_PORT", "587")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(notify.smtplib, "SMTP", Closed)
+    monkeypatch.setattr(notify.smtplib, "SMTP_SSL", Good if ssl_works else Closed)
+    status = notify.send_email("a@example.com", "s", "b")
+    assert status == "sent" if ssl_works else ("port 587" in status and "port 465" in status)
+
+
+def test_ai_test_button_shows_the_reason_without_the_key(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-key-123")
+
+    def fail(data, kind):
+        raise RuntimeError("404 model not found for secret-key-123")
+
+    monkeypatch.setattr(extract, "read", fail)
+    client = TestClient(app)
+    login(client)
+    client.post("/admin/test-ai")
+    note = storage.items("notifications")[0]["text"]
+    assert "404 model not found" in note and "secret-key-123" not in note
+
+
+def test_backup_model_is_used_when_the_first_is_busy(monkeypatch):
+    from langchain_core.runnables import RunnableLambda
+
+    from app import llm
+
+    def model(name=""):
+        def call(_):
+            if name == "gemini-3.8-flash":
+                raise RuntimeError("503 UNAVAILABLE")
+            return name
+        return RunnableLambda(call)
+
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    monkeypatch.setattr(llm, "chat_model", model)
+    assert llm.runnable().invoke("hi") == "gemini-3.7-flash"

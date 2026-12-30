@@ -237,7 +237,7 @@ def admin(invites: list, notifications: list, outbox: list, persistent: bool, ai
     table = (f'<div class="scroll"><table><tr><th>Partner</th><th>Submitted</th><th>Documents</th><th>Score</th>'
              f'<th>Result</th><th>Actions</th></tr>{rows}</table></div>') if rows else '<p class="muted">No partners yet.</p>'
     notes = "".join(f"<li><span class='muted'>{e(n['at'])}</span> {e(n['text'])}</li>" for n in notifications)
-    mails = "".join(f"<details><summary>{e(m['subject'])} to {e(m['to'])} <span class='muted'>"
+    mails = "".join(f"<details><summary>{e(m.get('channel', 'Email'))}: {e(m['subject'])} to {e(m['to'])} <span class='muted'>"
                     f"({e(m['status'])})</span></summary><pre>{e(m['body'])}</pre></details>" for m in outbox)
     reader = {"gemini": "Google Gemini", "azure": "Azure OpenAI"}.get(llm.provider()) if ai else "text reader for sample PDFs only"
     nav = '<a href="/">Partner page</a><form method="post" action="/admin/logout"><button>Log out</button></form>'
@@ -250,8 +250,14 @@ def admin(invites: list, notifications: list, outbox: list, persistent: bool, ai
 <div><label>Email<input type="email" name="email" required maxlength="120"></label></div>
 <div><label>WhatsApp number (optional)<input name="phone" maxlength="20" placeholder="Country code and number"></label></div></div>
 <button>Create link</button></form>
-<div class="card"><h2>Notifications</h2><ul>{notes or '<li>None yet.</li>'}</ul></div>
-<div class="card"><h2>Emails</h2>{mails or '<p>None yet.</p>'}</div>""", nav)
+<form class="card" method="post" action="/admin/test-ai"><h2>Test the AI model</h2>
+<p class="muted">Reads a fictional sample. The result appears under Notifications.</p><button>Test AI</button></form>
+<div class="card" id="notifications"><h2>Notifications</h2><ul>{notes or '<li>None yet.</li>'}</ul></div>
+<form class="card" method="post" action="/admin/test-message"><h2>Test email and WhatsApp</h2>
+<div class="grid"><div><label>Email<input type="email" name="email" maxlength="120"></label></div>
+<div><label>WhatsApp number<input name="phone" maxlength="20" placeholder="Country code and number"></label></div></div>
+<button>Send test message</button><p class="muted">The result appears under Messages.</p></form>
+<div class="card" id="messages"><h2>Messages</h2>{mails or '<p>None yet.</p>'}</div>""", nav)
 
 
 def sample_page() -> str:

@@ -61,7 +61,7 @@ A verifying screen (with a short deliberate pause), a point-by-point report with
 Use the main production address, not the long per-deployment address (that one can ask viewers to sign in).
 
 ## Optional
-- **Real email:** set the `SMTP_*` variables and `ADMIN_EMAIL`. Without them, emails are only shown on `/admin`.
+- **Email and WhatsApp:** see below.
 - **AI reading with Google Gemini:** see below.
 
 ## Turn on Google Gemini
@@ -72,6 +72,19 @@ Use the main production address, not the long per-deployment address (that one c
 
 Free-tier content may be used by Google to improve its products. **Use made-up documents only.**
 If the model name stops working, set `GEMINI_MODEL` to a current one.
+
+## Turn on email (Gmail)
+1. Turn on 2-Step Verification on your Google account, then create an app password at https://myaccount.google.com/apppasswords.
+2. Set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER=you@gmail.com`, `SMTP_PASSWORD=` the 16 letters without spaces.
+
+## Turn on automatic WhatsApp (Twilio Sandbox, for demos)
+1. Create a Twilio account and open the WhatsApp Sandbox.
+2. On each receiving phone, send `join <your code>` to +1 415 523 8886. This lasts 3 days.
+3. Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`.
+
+Free-form messages only reach a phone that messaged the Sandbox in the last 24 hours. A real business
+sender with approved templates is needed for live use. Add the same variables in Vercel and redeploy.
+On `/admin`, use **Send test message** and read the status under **Messages**.
 
 ## Files
     app/main.py      web routes

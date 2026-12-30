@@ -135,6 +135,30 @@ def create_invite(request: Request, name: str = Form(..., max_length=100), email
     return RedirectResponse("/admin", status_code=303)
 
 
+@app.post("/admin/test-message", dependencies=[Depends(admin_only), Depends(same_origin)])
+def test_message(email: str = Form("", max_length=120), phone: str = Form("", max_length=20)):
+    body = "Test message from your partner onboarding website."
+    if email.strip():
+        notify.send_email(clean_email(email), "Test message", body)
+    notify.send_whatsapp(phone, body)
+    return RedirectResponse("/admin#messages", status_code=303)
+
+
+@app.post("/admin/test-ai", dependencies=[Depends(admin_only), Depends(same_origin)])
+def test_ai():
+    """Reads a fictional sample with the AI model and reports the result under Notifications."""
+    if not llm.provider():
+        notify.team("AI test: no AI key is set.")
+    else:
+        try:
+            found = extract.read(samples.document("valid", "id"), "id")
+            notify.team(f"AI test passed ({llm.provider()}). Read first name: {found.get('first_name') or 'nothing'}.")
+        except Exception as problem:
+            logging.exception("AI test failed")
+            notify.team(f"AI test failed. {llm.explain(problem)}")
+    return RedirectResponse("/admin#notifications", status_code=303)
+
+
 def application(first_name: str = Form(..., max_length=60), middle_name: str = Form("", max_length=60),
                 last_name: str = Form(..., max_length=60), dob: str = Form(..., max_length=10),
                 spouse_name: str = Form("", max_length=60), country: str = Form(..., max_length=60),
@@ -163,7 +187,7 @@ def verify(record: dict, form: dict, files: list, is_new: bool = False):
         result = pipeline.run(form, files[0], files[1], config.today())
     except Exception as problem:  # e.g. the AI service is down: do not reject the partner for that
         logging.exception("Verification could not run")
-        notify.team(f"Check could not run for {record['name']} ({type(problem).__name__}).")
+        notify.team(f"Check could not run for {record['name']}. {llm.explain(problem)}")
         return HTMLResponse(pages.message("Please try again later", "We could not check your documents just now. Nothing was decided."), 503)
 
     flags = result["forgery"]
